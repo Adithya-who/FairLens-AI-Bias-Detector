@@ -1,0 +1,90 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Stores auditor profiles and organizational roles.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["CHIEF_ETHICS_OFFICER", "DATA_SCIENTIST", "AUDITOR"] },
+        "orgId": { "type": "string" }
+      },
+      "required": ["uid", "email", "role", "orgId"]
+    },
+    "Audit": {
+      "title": "Bias Audit",
+      "description": "Master record of a fairness audit session.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "overallRisk": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"] },
+        "modelName": { "type": "string" },
+        "auditorId": { "type": "string" },
+        "metrics": {
+          "type": "object",
+          "properties": {
+            "demographicParity": { "type": "number" },
+            "equalOpportunity": { "type": "number" },
+            "proxyScore": { "type": "number" }
+          }
+        },
+        "aiBriefing": {
+          "type": "object",
+          "properties": {
+            "executiveSummary": { "type": "string" },
+            "keyRisks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": { "type": "string" },
+                  "detail": { "type": "string" },
+                  "severity": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM"] }
+                }
+              }
+            },
+            "immediateActions": { "type": "array", "items": { "type": "string" } },
+            "projectedFine": { "type": "string" },
+            "complianceScore": { "type": "number" }
+          }
+        }
+      },
+      "required": ["id", "timestamp", "overallRisk", "auditorId"]
+    },
+    "BiasAlert": {
+      "title": "Bias Alert",
+      "description": "Specific finding within an audit.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "auditId": { "type": "string" },
+        "type": { "type": "string", "enum": ["LEGAL", "ETHICAL", "TECHNICAL"] },
+        "severity": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"] },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "pValue": { "type": "number" },
+        "probability": { "type": "number" },
+        "impact": { "type": "number" },
+        "recommendation": { "type": "string" },
+        "legalWarning": { "type": "string" }
+      },
+      "required": ["id", "auditId", "type", "severity", "title", "description", "probability", "impact"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Auditor profiles indexed by UID."
+    },
+    "audits/{auditId}": {
+      "schema": "Audit",
+      "description": "Root audit documents."
+    },
+    "audits/{auditId}/alerts/{alertId}": {
+      "schema": "BiasAlert",
+      "description": "Detailed alerts associated with an audit."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Remix: FairLens AI Audit: Global SDG Edition",
+  "description": "An end-to-end fairness auditing platform aligned with Google Solution Challenge 2026. FairLens inspects high-stakes algorithmic decisions (SDG 10 \u0026 16) to measure, flag, and fix systemic bias before it impacts real-world outcomes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

@@ -1,0 +1,112 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- HELPER FUNCTIONS ---
+    
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- ENTITY VALIDATIONS ---
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'orgId']) 
+        && data.keys().size() == 4
+        && data.uid == request.auth.uid
+        && data.email is string && data.email.size() <= 256
+        && data.role in ['CHIEF_ETHICS_OFFICER', 'DATA_SCIENTIST', 'AUDITOR']
+        && data.orgId is string && data.orgId.size() <= 128;
+    }
+
+    function isValidAudit(data) {
+      return data.keys().hasAll(['id', 'timestamp', 'overallRisk', 'modelName', 'auditorId', 'metrics', 'aiBriefing'])
+        && data.keys().size() == 7
+        && isValidId(data.id)
+        && data.id == request.resource.id
+        && data.auditorId == request.auth.uid
+        && data.timestamp == request.time
+        && data.overallRisk in ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
+        && data.modelName is string && data.modelName.size() <= 256
+        && data.metrics is map
+        && data.metrics.demographicParity is number
+        && data.metrics.equalOpportunity is number
+        && data.metrics.proxyScore is number
+        && data.aiBriefing is map;
+        // aiBriefing nested checks could be added but might exceed limits if too deep
+    }
+
+    function isValidBiasAlert(data, auditId) {
+      return data.keys().hasAll(['id', 'auditId', 'type', 'severity', 'title', 'description', 'probability', 'impact'])
+        && data.auditId == auditId
+        && isValidId(data.id)
+        && data.type in ['LEGAL', 'ETHICAL', 'TECHNICAL']
+        && data.severity in ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
+        && data.title is string && data.title.size() <= 512
+        && data.description is string && data.description.size() <= 5000
+        && data.probability is number && data.probability >= 0 && data.probability <= 1
+        && data.impact is number && data.impact >= 0 && data.impact <= 1;
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow create: if isVerified() && isOwner(userId) && isValidUserProfile(incoming());
+      allow update: if isVerified() && isOwner(userId) && isValidUserProfile(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'orgId']); // role is immutable by user
+    }
+
+    match /audits/{auditId} {
+      // Secure List Query: Must filter by auditorId
+      allow list: if isVerified() && resource.data.auditorId == request.auth.uid;
+      allow get: if isVerified() && resource.data.auditorId == request.auth.uid;
+      
+      allow create: if isVerified() && isValidAudit(incoming());
+      
+      allow update: if isVerified() && existing().auditorId == request.auth.uid 
+        && isValidAudit(incoming())
+        && incoming().auditorId == existing().auditorId // Immutable ownership
+        && incoming().diff(existing()).affectedKeys().hasOnly(['modelName', 'aiBriefing']); // results are immutable
+        
+      allow delete: if isVerified() && existing().auditorId == request.auth.uid;
+
+      // Subcollection: Alerts
+      match /alerts/{alertId} {
+        // Master Gate: Inherit access from parent Audit
+        allow list: if isVerified() && get(/databases/$(database)/documents/audits/$(auditId)).data.auditorId == request.auth.uid;
+        allow get: if isVerified() && get(/databases/$(database)/documents/audits/$(auditId)).data.auditorId == request.auth.uid;
+        
+        allow create: if isVerified() && isValidBiasAlert(incoming(), auditId)
+          && get(/databases/$(database)/documents/audits/$(auditId)).data.auditorId == request.auth.uid;
+          
+        allow update, delete: if false; // Alerts are currently read-only after audit creation
+      }
+    }
+  }
+}
